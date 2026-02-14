@@ -1,0 +1,1047 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+model User {
+  id           String @id @default(uuid())
+  email        String @unique
+  passwordHash String
+
+  // Profile
+  firstName     String?
+  lastName      String?
+  dateOfBirth   DateTime?
+  phone         String?
+  phoneVerified Boolean   @default(false)
+
+  // Address
+  address    String?
+  city       String?
+  state      String?
+  postalCode String?
+  country    String?
+
+  // Role & Status
+  role       Role      @default(USER)
+  isActive   Boolean   @default(true)
+  isVerified Boolean   @default(false)
+  verifiedAt DateTime?
+
+  // Email Verification
+  emailVerified            Boolean   @default(false)
+  emailVerificationToken   String?   @unique
+  emailVerificationExpires DateTime?
+
+  // Password Reset
+  passwordResetToken   String?   @unique
+  passwordResetExpires DateTime?
+
+  // tZERO Integration
+  tzeroInvestorId       String?   @unique
+  tzeroOnboardedAt      DateTime?
+  tzeroCustodyAccountId String?   @unique
+  tzeroCustodyCreatedAt DateTime?
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  kycSubmissions             KYCSubmission[]
+  transactions               Transaction[]
+  holdings                   UserHolding[]
+  phoneVerification          PhoneVerification?
+  emailVerification          EmailVerification?
+  orders                     Order[]
+  trades                     Trade[]
+  tokenHoldings              TokenHolding[]
+  tokenTransactions          TokenTransaction[]
+  notifications              Notification[]
+  dividendPayments           DividendPayment[]
+  wallet                     Wallet?
+  accreditationVerifications AccreditationVerification[]
+  walletTransactions         WalletTransaction[]
+
+  // Indexes
+  @@index([email])
+  @@index([emailVerificationToken])
+  @@index([passwordResetToken])
+  @@index([role])
+  @@index([tzeroInvestorId])
+}
+
+model Project {
+  id          String  @id @default(uuid())
+  name        String
+  description String?
+  imageUrl    String?
+
+  // Project Code (e.g., AVR-GBH)
+  code String?
+
+  // Gallery Images (JSON array of URLs)
+  gallery String[] @default([])
+
+  // Project Details
+  assetType    String // REAL ESTATE, INFRASTRUCTURE, ENERGY, PRIVATE CREDIT
+  status       String // ZONING APPROVED, PENDING, FUNDED, CLOSED
+  term         String // 3 yr, 5 yr, etc.
+  totalSupply  String // 106M
+  apy          String // 6%
+  projectedApy String? // 6% - 8%
+  amount       String // 11,523.003
+
+  // Location & Property Info
+  location           String? // 23 & 37 Trowbridge Street East, Meaford, ON.
+  suites             String? // 100 Suites
+  estimatedOccupancy String? // December 2028
+
+  // Funding Info
+  fundedAmount Decimal? @db.Decimal(18, 2) // 68500000
+  fundingGoal  Decimal? @db.Decimal(18, 2) // 106000000
+
+  // Status Lines (JSON array)
+  statusLines String[] @default([])
+
+  // Token Info
+  youPayToken String? @default("AVXs")
+  youGetToken String? // AVR-GBH (usually same as code)
+  tokenSymbol String? // Trading symbol
+
+  // Issuer
+  issuerName   String
+  issuerAvatar String?
+
+  // tZERO Integration
+  tzeroOfferingId     String? @unique
+  tzeroOfferingStatus String?
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  transactions      Transaction[]
+  holdings          UserHolding[]
+  tokenHoldings     TokenHolding[]
+  tokenTransactions TokenTransaction[]
+  dividends         Dividend[]
+
+  @@index([assetType])
+  @@index([status])
+  @@index([code])
+  @@index([tzeroOfferingId])
+}
+
+// User Holdings - tracks user investments in projects
+model UserHolding {
+  id        String  @id @default(uuid())
+  userId    String
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  // Holding Details
+  tokenAmount   Decimal @db.Decimal(18, 8) // Number of tokens owned
+  purchasePrice Decimal @db.Decimal(18, 8) // Average purchase price per token
+  currentValue  Decimal @db.Decimal(18, 8) // Current market value
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Performance Indexes
+  @@unique([userId, projectId])
+  @@index([userId])
+  @@index([projectId])
+  @@index([userId, currentValue(sort: Desc)]) // Portfolio sorted by value
+}
+
+// KYC Enums
+enum KYCType {
+  KYC
+  KYB
+}
+
+enum KYCStatus {
+  PENDING
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+}
+
+enum DocumentType {
+  PASSPORT
+  DRIVERS_LICENSE
+  NATIONAL_ID
+  PROOF_OF_ADDRESS
+  BUSINESS_REGISTRATION
+  TAX_DOCUMENT
+  OTHER
+}
+
+model KYCSubmission {
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  type   KYCType   @default(KYC)
+  status KYCStatus @default(PENDING)
+
+  // Personal Info
+  fullName    String
+  dateOfBirth DateTime?
+  nationality String?
+  address     String?
+  city        String?
+  country     String?
+  postalCode  String?
+  phone       String?
+
+  // Business Info (for KYB)
+  companyName         String?
+  companyRegistration String?
+  businessType        String?
+
+  // Financial Profile
+  employmentStatus String?
+  annualIncome     String?
+  sourceOfFunds    String?
+  investmentGoals  String?
+  riskTolerance    String?
+
+  // Review
+  reviewedBy      String?
+  reviewedAt      DateTime?
+  rejectionReason String?
+  notes           String?
+
+  // Timestamps
+  submittedAt DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  documents KYCDocument[]
+
+  @@index([userId])
+  @@index([status])
+  @@index([type])
+}
+
+model KYCDocument {
+  id           String        @id @default(uuid())
+  submissionId String
+  submission   KYCSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  type     DocumentType
+  fileName String
+  fileUrl  String
+  fileSize Int?
+  mimeType String?
+
+  // Verification
+  isVerified Boolean   @default(false)
+  verifiedAt DateTime?
+  verifiedBy String?
+
+  // Timestamps
+  uploadedAt DateTime @default(now())
+
+  @@index([submissionId])
+}
+
+// Transaction Enums
+enum TransactionType {
+  DEPOSIT
+  WITHDRAWAL
+  BUY
+  SELL
+  TRANSFER
+  DIVIDEND
+}
+
+enum TransactionStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum CurrencyType {
+  USD
+  XRP
+  AVR
+  PROJECT_TOKEN
+}
+
+model Transaction {
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  type   TransactionType
+  status TransactionStatus @default(PENDING)
+
+  // Amount
+  amount   Decimal      @db.Decimal(18, 8)
+  currency CurrencyType @default(USD)
+
+  // Related Project (for BUY/SELL/DIVIDEND)
+  projectId String?
+  project   Project? @relation(fields: [projectId], references: [id])
+
+  // Transaction Details
+  txHash      String?  @unique
+  fromAddress String?
+  toAddress   String?
+  fee         Decimal? @db.Decimal(18, 8)
+
+  // Flagging
+  isFlagged  Boolean   @default(false)
+  flagReason String?
+  flaggedBy  String?
+  flaggedAt  DateTime?
+
+  // Metadata
+  description String?
+  metadata    Json?
+
+  // Timestamps
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  completedAt DateTime?
+
+  @@index([userId])
+  @@index([type])
+  @@index([status])
+  @@index([isFlagged])
+  @@index([createdAt])
+}
+
+// Audit Log Enums
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  LOGIN
+  LOGOUT
+  APPROVE
+  REJECT
+  FLAG
+  UNFLAG
+  BAN
+  UNBAN
+  PASSWORD_CHANGE
+  ROLE_CHANGE
+}
+
+enum AuditEntityType {
+  USER
+  PROJECT
+  KYC
+  TRANSACTION
+  SETTINGS
+  SYSTEM
+}
+
+model AuditLog {
+  id String @id @default(uuid())
+
+  // Actor
+  adminId    String?
+  adminEmail String?
+
+  // Action
+  action     AuditAction
+  entityType AuditEntityType
+  entityId   String?
+
+  // Details
+  description String
+  oldValue    Json?
+  newValue    Json?
+  metadata    Json?
+
+  // Request Info
+  ipAddress String?
+  userAgent String?
+
+  // Timestamp
+  createdAt DateTime @default(now())
+
+  @@index([adminId])
+  @@index([action])
+  @@index([entityType])
+  @@index([entityId])
+  @@index([createdAt])
+}
+
+// Phone Verification for SMS OTP
+model PhoneVerification {
+  id     String @id @default(uuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  phoneNumber String
+  otp         String
+  expiresAt   DateTime
+  verified    Boolean  @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([phoneNumber])
+}
+
+// Email Verification for OTP
+model EmailVerification {
+  id     String @id @default(uuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  email     String
+  otp       String
+  expiresAt DateTime
+  verified  Boolean  @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([email])
+}
+
+// ============ tZERO Integration Models ============
+
+// Trading Order Enums
+enum OrderType {
+  MARKET
+  LIMIT
+  STOP
+  STOP_LIMIT
+}
+
+enum OrderSide {
+  BUY
+  SELL
+}
+
+enum OrderStatus {
+  PENDING
+  OPEN
+  PARTIALLY_FILLED
+  FILLED
+  CANCELLED
+  REJECTED
+  EXPIRED
+}
+
+// Trading Order
+model Order {
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // tZERO Integration
+  tzeroOrderId String? @unique
+  symbol       String // Trading symbol (e.g., AVR-GBH)
+
+  // Order Details
+  orderType OrderType   @default(LIMIT)
+  side      OrderSide
+  status    OrderStatus @default(PENDING)
+
+  // Quantities
+  quantity       Decimal @db.Decimal(18, 8)
+  filledQuantity Decimal @default(0) @db.Decimal(18, 8)
+  remainingQty   Decimal @db.Decimal(18, 8)
+
+  // Prices
+  price        Decimal? @db.Decimal(18, 8) // For limit orders
+  stopPrice    Decimal? @db.Decimal(18, 8) // For stop orders
+  avgFillPrice Decimal? @db.Decimal(18, 8)
+
+  // Time in Force
+  timeInForce String @default("GTC") // GTC, IOC, FOK, DAY
+
+  // Timestamps
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  submittedAt DateTime?
+  filledAt    DateTime?
+  cancelledAt DateTime?
+  expiresAt   DateTime?
+
+  // Relations
+  trades Trade[]
+
+  // Performance Indexes
+  @@index([userId])
+  @@index([tzeroOrderId])
+  @@index([symbol])
+  @@index([status])
+  @@index([createdAt])
+  @@index([symbol, side, status]) // Order book aggregation
+  @@index([symbol, side, status, price]) // Order book with price sorting
+  @@index([userId, status]) // User's open orders
+  @@index([userId, createdAt(sort: Desc)]) // User's order history
+}
+
+// Executed Trade
+model Trade {
+  id      String @id @default(uuid())
+  userId  String
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orderId String
+  order   Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  // tZERO Integration
+  tzeroTradeId String? @unique
+  symbol       String
+
+  // Trade Details
+  side       OrderSide
+  quantity   Decimal   @db.Decimal(18, 8)
+  price      Decimal   @db.Decimal(18, 8)
+  totalValue Decimal   @db.Decimal(18, 8)
+
+  // Fees
+  fee      Decimal @default(0) @db.Decimal(18, 8)
+  feeToken String  @default("USD")
+
+  // Settlement
+  settlementDate DateTime?
+  isSettled      Boolean   @default(false)
+
+  // Timestamps
+  executedAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+
+  // Performance Indexes
+  @@index([userId])
+  @@index([orderId])
+  @@index([tzeroTradeId])
+  @@index([symbol])
+  @@index([executedAt])
+  @@index([userId, symbol]) // User trades by symbol
+  @@index([userId, executedAt(sort: Desc)]) // User trade history
+  @@index([symbol, executedAt(sort: Desc)]) // Market trade history (for market data)
+}
+
+// Token Holdings (Per User Per Project)
+model TokenHolding {
+  id        String  @id @default(uuid())
+  userId    String
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  // Holding Details
+  symbol           String
+  balance          Decimal @db.Decimal(18, 8)
+  lockedBalance    Decimal @default(0) @db.Decimal(18, 8) // Tokens in pending orders
+  availableBalance Decimal @db.Decimal(18, 8)
+
+  // Cost Basis
+  averageCost Decimal @default(0) @db.Decimal(18, 8)
+  totalCost   Decimal @default(0) @db.Decimal(18, 8)
+
+  // Market Value
+  lastPrice     Decimal? @db.Decimal(18, 8)
+  marketValue   Decimal? @db.Decimal(18, 8)
+  unrealizedPnL Decimal? @db.Decimal(18, 8)
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, projectId])
+  @@index([userId])
+  @@index([projectId])
+  @@index([symbol])
+}
+
+// Token Transaction Type
+enum TokenTransactionType {
+  MINT
+  BURN
+  TRANSFER_IN
+  TRANSFER_OUT
+  TRADE_BUY
+  TRADE_SELL
+  DIVIDEND
+  FORCED_TRANSFER
+  FREEZE
+  UNFREEZE
+}
+
+// Token Transaction History
+model TokenTransaction {
+  id        String  @id @default(uuid())
+  userId    String
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  // Transaction Details
+  type     TokenTransactionType
+  symbol   String
+  quantity Decimal              @db.Decimal(18, 8)
+
+  // For transfers
+  fromAddress String?
+  toAddress   String?
+
+  // Blockchain
+  txHash      String? @unique
+  blockNumber Int?
+
+  // Reference
+  referenceId   String? // Order ID, Trade ID, etc.
+  referenceType String? // ORDER, TRADE, DIVIDEND, etc.
+
+  // Metadata
+  description String?
+  metadata    Json?
+
+  // Timestamps
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([projectId])
+  @@index([type])
+  @@index([txHash])
+  @@index([createdAt])
+}
+
+// Notification Type
+enum NotificationType {
+  KYC_APPROVED
+  KYC_REJECTED
+  KYC_PENDING
+  ORDER_PLACED
+  ORDER_FILLED
+  ORDER_CANCELLED
+  ORDER_REJECTED
+  TRADE_EXECUTED
+  DIVIDEND_DECLARED
+  DIVIDEND_PAID
+  TOKEN_RECEIVED
+  TOKEN_SENT
+  COMPLIANCE_ALERT
+  PRICE_ALERT
+  SYSTEM
+}
+
+// User Notifications
+model Notification {
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Notification Details
+  type    NotificationType
+  title   String
+  message String
+  data    Json?
+
+  // Status
+  isRead Boolean   @default(false)
+  readAt DateTime?
+
+  // Action
+  actionUrl   String?
+  actionLabel String?
+
+  // Timestamps
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([type])
+  @@index([isRead])
+  @@index([createdAt])
+}
+
+// Dividend Declaration
+model Dividend {
+  id        String  @id @default(uuid())
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  // tZERO Integration
+  tzeroDividendId String? @unique
+
+  // Dividend Details
+  symbol         String
+  totalAmount    Decimal @db.Decimal(18, 8)
+  amountPerToken Decimal @db.Decimal(18, 8)
+  paymentToken   String  @default("USDC") // USDC, USDT, ETH
+
+  // Dates
+  declarationDate DateTime  @default(now())
+  recordDate      DateTime // Snapshot date
+  paymentDate     DateTime // Distribution date
+  exDividendDate  DateTime?
+
+  // Status
+  status      String  @default("DECLARED") // DECLARED, PROCESSING, PAID, CANCELLED
+  description String?
+
+  // Totals
+  totalPaid       Decimal @default(0) @db.Decimal(18, 8)
+  totalRecipients Int     @default(0)
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  payments DividendPayment[]
+
+  @@index([projectId])
+  @@index([tzeroDividendId])
+  @@index([status])
+  @@index([recordDate])
+}
+
+// Individual Dividend Payment
+model DividendPayment {
+  id         String   @id @default(uuid())
+  dividendId String
+  dividend   Dividend @relation(fields: [dividendId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Payment Details
+  tokenBalance Decimal @db.Decimal(18, 8) // Balance at record date
+  amount       Decimal @db.Decimal(18, 8) // Payment amount
+  paymentToken String  @default("USDC")
+
+  // Status
+  status String  @default("PENDING") // PENDING, PROCESSING, PAID, FAILED
+  txHash String? @unique
+
+  // Timestamps
+  paidAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  // Performance Indexes
+  @@unique([dividendId, userId])
+  @@index([dividendId])
+  @@index([userId])
+  @@index([status])
+  @@index([userId, status]) // User's claimable dividends
+  @@index([userId, createdAt(sort: Desc)]) // User dividend history
+}
+
+// Webhook Event Log
+model WebhookLog {
+  id     String @id @default(uuid())
+  source String @default("TZERO") // TZERO, BLOCKCHAIN, etc.
+
+  // Event Details
+  eventType String
+  eventId   String? @unique
+  payload   Json
+
+  // Processing
+  status       String  @default("RECEIVED") // RECEIVED, PROCESSING, PROCESSED, FAILED
+  errorMessage String?
+  retryCount   Int     @default(0)
+
+  // Timestamps
+  receivedAt  DateTime  @default(now())
+  processedAt DateTime?
+
+  @@index([source])
+  @@index([eventType])
+  @@index([eventId])
+  @@index([status])
+  @@index([receivedAt])
+}
+
+// Compliance Event Log
+model ComplianceEvent {
+  id String @id @default(uuid())
+
+  // User Reference (optional)
+  userId    String?
+  projectId String?
+
+  // Entity Reference (legacy support)
+  entityType String? // USER, PROJECT, ORDER, TRADE
+  entityId   String?
+
+  // Event Details
+  type      String // KYC_CHECK, AML_CHECK, ACCREDITATION_CHECK, TRANSFER_BLOCKED, TRANSFER_RESTRICTION
+  eventType String? // Alias for type (legacy)
+  status    String // PASSED, FAILED, PENDING, FLAGGED
+  details   Json?
+
+  // Source
+  source String @default("TZERO") // TZERO, INTERNAL, MANUAL
+
+  // Timestamps
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([projectId])
+  @@index([entityType, entityId])
+  @@index([type])
+  @@index([status])
+  @@index([createdAt])
+}
+
+// Investment Record (Primary Market)
+model Investment {
+  id        String @id @default(uuid())
+  userId    String
+  projectId String
+
+  // tZERO Integration
+  tzeroInvestmentId String? @unique
+
+  // Investment Details
+  amount        Decimal @db.Decimal(18, 8) // USD amount invested
+  tokenAmount   Decimal @db.Decimal(18, 8) // Tokens received
+  pricePerToken Decimal @db.Decimal(18, 8)
+
+  // Payment
+  paymentMethod String @default("ACH") // ACH, WIRE, CRYPTO
+  paymentStatus String @default("PENDING") // PENDING, COMPLETED, FAILED, REFUNDED
+
+  // Token Issuance
+  tokensIssued Boolean   @default(false)
+  issuedAt     DateTime?
+  txHash       String?
+
+  // Status
+  status String @default("PENDING") // PENDING, CONFIRMED, COMPLETED, CANCELLED, REFUNDED
+
+  // Timestamps
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  completedAt DateTime?
+
+  @@index([userId])
+  @@index([projectId])
+  @@index([tzeroInvestmentId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+// User Wallet - Cash Balance Management
+model Wallet {
+  id     String @id @default(uuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Cash Balances (in USD)
+  availableBalance Decimal @default(0) @db.Decimal(18, 2) // Available for trading/withdrawal
+  pendingDeposits  Decimal @default(0) @db.Decimal(18, 2) // Deposits being processed
+  pendingWithdrawals Decimal @default(0) @db.Decimal(18, 2) // Withdrawals being processed
+  lockedBalance    Decimal @default(0) @db.Decimal(18, 2) // Locked in open orders
+
+  // Total = available + pendingDeposits + lockedBalance
+
+  // Daily/Monthly Limits
+  dailyWithdrawLimit   Decimal @default(50000) @db.Decimal(18, 2)
+  monthlyWithdrawLimit Decimal @default(500000) @db.Decimal(18, 2)
+  dailyWithdrawn       Decimal @default(0) @db.Decimal(18, 2)
+  monthlyWithdrawn     Decimal @default(0) @db.Decimal(18, 2)
+  lastWithdrawReset    DateTime @default(now())
+  lastMonthlyReset     DateTime @default(now())
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  transactions WalletTransaction[]
+
+  @@index([userId])
+}
+
+// Wallet Transaction Type
+enum WalletTransactionType {
+  DEPOSIT_ACH
+  DEPOSIT_WIRE
+  DEPOSIT_CRYPTO
+  WITHDRAWAL_ACH
+  WITHDRAWAL_WIRE
+  TRADE_BUY       // Debit when buying tokens
+  TRADE_SELL      // Credit when selling tokens
+  DIVIDEND_PAYOUT
+  REFUND
+  FEE
+  ADJUSTMENT
+}
+
+// Wallet Transaction Status
+enum WalletTransactionStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+  REVERSED
+}
+
+// Wallet Transaction History
+model WalletTransaction {
+  id       String @id @default(uuid())
+  walletId String
+  wallet   Wallet @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  userId   String
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Transaction Details
+  type        WalletTransactionType
+  status      WalletTransactionStatus @default(PENDING)
+  amount      Decimal                 @db.Decimal(18, 2)
+  currency    String                  @default("USD")
+  fee         Decimal                 @default(0) @db.Decimal(18, 2)
+  netAmount   Decimal                 @db.Decimal(18, 2) // amount - fee
+
+  // Balance after transaction
+  balanceAfter Decimal @db.Decimal(18, 2)
+
+  // External References
+  externalId        String? // Bank transaction ID, Wire reference, etc.
+  externalReference String? // Wire reference number
+  referenceCode     String? // User-facing reference (AVR-XXXXXX)
+
+  // For deposits/withdrawals
+  bankName      String?
+  accountLast4  String?
+  routingNumber String?
+
+  // Metadata
+  description String?
+  metadata    Json?
+
+  // Timestamps
+  createdAt   DateTime  @default(now())
+  processedAt DateTime?
+  completedAt DateTime?
+
+  @@index([walletId])
+  @@index([userId])
+  @@index([type])
+  @@index([status])
+  @@index([externalId])
+  @@index([referenceCode])
+  @@index([createdAt])
+}
+
+// Waitlist for early access
+model Waitlist {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  source    String?  // Where they signed up from (homepage, landing, etc.)
+  ipAddress String?
+  userAgent String?
+  status    WaitlistStatus @default(PENDING)
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([email])
+  @@index([status])
+  @@index([createdAt])
+}
+
+enum WaitlistStatus {
+  PENDING
+  APPROVED
+  INVITED
+  REGISTERED
+  REJECTED
+}
+
+// Accreditation Verification for Reg D 506(c)
+model AccreditationVerification {
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Verification Method
+  method String // INCOME, NET_WORTH, PROFESSIONAL, THIRD_PARTY
+
+  // Status
+  status String @default("PENDING") // PENDING, VERIFIED, REJECTED, EXPIRED
+
+  // tZERO Integration
+  tzeroVerificationId String? @unique
+
+  // Verification Details
+  verifiedAt   DateTime?
+  expiresAt    DateTime?
+  rejectedAt   DateTime?
+  rejectReason String?
+
+  // Documents
+  documents Json?
+
+  // Timestamps
+  submittedAt DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([userId])
+  @@index([status])
+  @@index([tzeroVerificationId])
+  @@index([submittedAt])
+}
+
+// Regulatory Filing Records (Form D, etc.)
+model RegulatoryFiling {
+  id        String @id @default(uuid())
+  projectId String
+
+  // Filing Type
+  filingType String // FORM_D, FORM_D_AMENDMENT, BLUE_SKY, REG_A
+
+  // Filing Details
+  filingNumber String?
+  filedAt      DateTime
+  effectiveAt  DateTime?
+  expiresAt    DateTime?
+
+  // Status
+  status String @default("FILED") // DRAFT, FILED, ACCEPTED, REJECTED, AMENDED
+
+  // SEC Details
+  secAccessionNumber String?
+  secFileNumber      String?
+
+  // Document URL
+  documentUrl String?
+
+  // Filing Data
+  filingData Json?
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([projectId])
+  @@index([filingType])
+  @@index([status])
+  @@index([filedAt])
+}
